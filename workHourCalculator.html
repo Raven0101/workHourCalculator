@@ -1,0 +1,178 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>工时计算器（浏览器版）</title>
+    <style>
+      :root { color-scheme: light; }
+      body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Arial, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif; margin: 18px; }
+      h1 { font-size: 18px; margin: 0 0 14px; }
+      .row { display: grid; grid-template-columns: 1fr 140px; gap: 10px; align-items: center; margin: 10px 0; }
+      label { color: #222; }
+      input { padding: 8px 10px; border: 1px solid #ccc; border-radius: 8px; font-size: 14px; }
+      button { width: 100%; margin-top: 12px; padding: 10px 12px; border: 0; border-radius: 10px; background: #1f6feb; color: #fff; font-size: 14px; cursor: pointer; }
+      button:active { transform: translateY(1px); }
+      .out { margin-top: 14px; padding: 10px 12px; background: #f6f8fa; border: 1px solid #e5e7eb; border-radius: 10px; min-height: 44px; }
+      .muted { color: #666; font-size: 12px; margin-top: 10px; line-height: 1.4; }
+      code { font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace; }
+    </style>
+  </head>
+  <body>
+    <h1>工时计算器（浏览器版）</h1>
+
+    <div class="row">
+      <label for="month">月份（YYYY-MM）</label>
+      <input id="month" inputmode="numeric" placeholder="例如 2026-04" />
+    </div>
+    <div id="legalHint" class="muted"></div>
+
+    <div class="row">
+      <label for="legalDays">本月法定工作日天数</label>
+      <input id="legalDays" inputmode="decimal" />
+    </div>
+    <div class="row">
+      <label for="annualDays">本月年休假天数</label>
+      <input id="annualDays" inputmode="decimal" value="0" />
+    </div>
+    <div class="row">
+      <label for="sickDays">本月病假天数</label>
+      <input id="sickDays" inputmode="decimal" value="0" />
+    </div>
+    <div class="row">
+      <label for="personalDays">本月事假天数</label>
+      <input id="personalDays" inputmode="decimal" value="0" />
+    </div>
+
+    <button id="calcBtn">计算</button>
+    <div id="result" class="out"></div>
+
+    <div class="muted">
+      公式：<code>工时=(法定-年休-病假-事假)/(法定-年休-事假)</code>
+    </div>
+
+    <script>
+      const $ = (id) => document.getElementById(id);
+
+      function pad2(n) { return n < 10 ? `0${n}` : String(n); }
+      function monthToYyMm(d) { return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}`; }
+      function parseYyMm(s) {
+        const m = String(s ?? '').trim().match(/^(\d{4})-(\d{1,2})$/);
+        if (!m) return null;
+        const y = Number(m[1]);
+        const mo = Number(m[2]);
+        if (!Number.isFinite(y) || !Number.isFinite(mo) || mo < 1 || mo > 12) return null;
+        return { y, mo };
+      }
+      function weekdaysInMonth(y, mo) {
+        const first = new Date(y, mo - 1, 1);
+        const nextMonth = new Date(y, mo, 1);
+        let cnt = 0;
+        for (let d = new Date(first); d < nextMonth; d.setDate(d.getDate() + 1)) {
+          const day = d.getDay();
+          if (day >= 1 && day <= 5) cnt += 1;
+        }
+        return cnt;
+      }
+
+      function daysInMonth(y, mo) {
+        return new Date(y, mo, 0).getDate(); // mo: 1-12
+      }
+
+      async function fetchLegalWorkdaysFrom53kr(y, mo) {
+        const ym = `${y}-${pad2(mo)}`;
+        const url = `http://www.53kr.com/holiday.php?year=${encodeURIComponent(ym)}`;
+        const res = await fetch(url, { cache: 'no-store' });
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const data = await res.json();
+        if (!data || data.code !== 0) throw new Error(data?.message || 'bad response');
+
+        const overrides = data.holiday || {};
+        let workdays = 0;
+        const total = daysInMonth(y, mo);
+        for (let day = 1; day <= total; day += 1) {
+          const d = new Date(y, mo - 1, day);
+          const dow = d.getDay(); // 0 Sun .. 6 Sat
+          let isWorkday = dow >= 1 && dow <= 5; // default: Mon-Fri
+
+          const key = `${pad2(mo)}-${pad2(day)}`;
+          const item = overrides[key];
+          if (item && typeof item.holiday === 'boolean') {
+            isWorkday = item.holiday === false; // holiday=false => workday (incl. 补班)
+          }
+
+          if (isWorkday) workdays += 1;
+        }
+        return workdays;
+      }
+
+      function toNum(raw) {
+        const v = String(raw ?? '').trim();
+        if (v === '') return 0;
+        const n = Number(v);
+        return Number.isFinite(n) ? n : NaN;
+      }
+      function fmt(n) { return Number.isFinite(n) ? String(Math.round(n * 10000) / 10000) : 'NaN'; }
+
+      function calc() {
+        const legal = toNum($('legalDays').value);
+        const annual = toNum($('annualDays').value);
+        const sick = toNum($('sickDays').value);
+        const personal = toNum($('personalDays').value);
+
+        const nums = { legal, annual, sick, personal };
+        for (const [k, v] of Object.entries(nums)) {
+          if (!Number.isFinite(v)) return { ok: false, msg: `输入有误：${k} 不是数字` };
+          if (v < 0) return { ok: false, msg: `输入有误：${k} 不能为负数` };
+        }
+
+        const denom = legal - annual - personal;
+        if (denom === 0) return { ok: false, msg: '分母为 0（法定-年休-事假=0），无法计算' };
+        const workHour = (legal - annual - sick - personal) / denom;
+        return { ok: true, workHour };
+      }
+
+      function render() {
+        const out = $('result');
+        const r = calc();
+        if (!r.ok) {
+          out.textContent = r.msg;
+          out.style.color = '#b42318';
+          return;
+        }
+        out.style.color = '#111';
+        out.textContent = `本月工时数量：${fmt(r.workHour)}`;
+      }
+
+      let monthReqId = 0;
+      async function refreshLegalDays() {
+        const hint = $('legalHint');
+        const p = parseYyMm($('month').value);
+        if (!p) { hint.textContent = ''; return; }
+        const reqId = ++monthReqId;
+        hint.textContent = '正在从节假日接口计算工作日…';
+
+        try {
+          const n = await fetchLegalWorkdaysFrom53kr(p.y, p.mo);
+          if (reqId !== monthReqId) return;
+          $('legalDays').value = String(n);
+          hint.textContent = '法定工作日：来自 53kr 节假日/调休数据（含补班）';
+        } catch {
+          if (reqId !== monthReqId) return;
+          $('legalDays').value = String(weekdaysInMonth(p.y, p.mo));
+          hint.textContent = '节假日接口不可用：已按“周一到周五”估算（不含节假日/调休）';
+        }
+
+        render();
+      }
+
+      if ($('month').value.trim() === '') $('month').value = monthToYyMm(new Date());
+      $('month').addEventListener('input', refreshLegalDays);
+      $('calcBtn').addEventListener('click', render);
+      document.addEventListener('keydown', (e) => { if (e.key === 'Enter') render(); });
+      refreshLegalDays();
+      render();
+    </script>
+  </body>
+</html>
+

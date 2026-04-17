@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>工时计算器</title>
+    <style>
+      :root { color-scheme: light; }
+      body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Arial, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif; margin: 18px; }
+      h1 { font-size: 18px; margin: 0 0 14px; }
+      .row { display: grid; grid-template-columns: 1fr 120px; gap: 10px; align-items: center; margin: 10px 0; }
+      label { color: #222; }
+      input { padding: 8px 10px; border: 1px solid #ccc; border-radius: 8px; font-size: 14px; }
+      button { width: 100%; margin-top: 12px; padding: 10px 12px; border: 0; border-radius: 10px; background: #1f6feb; color: #fff; font-size: 14px; cursor: pointer; }
+      button:active { transform: translateY(1px); }
+      .out { margin-top: 14px; padding: 10px 12px; background: #f6f8fa; border: 1px solid #e5e7eb; border-radius: 10px; min-height: 44px; }
+      .muted { color: #666; font-size: 12px; margin-top: 10px; line-height: 1.4; }
+      code { font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace; }
+    </style>
+  </head>
+  <body>
+    <h1>工时计算器</h1>
+
+    <div class="row">
+      <label for="month">月份（YYYY-MM）</label>
+      <input id="month" inputmode="numeric" placeholder="例如 2026-04" />
+    </div>
+    <div id="legalHint" class="muted"></div>
+    <div id="holidayNote" class="muted" style="display:none"></div>
+    <div class="row">
+      <label for="legalDays">本月法定工作日天数</label>
+      <input id="legalDays" inputmode="decimal" />
+    </div>
+    <div class="row">
+      <label for="annualDays">本月年休假天数</label>
+      <input id="annualDays" inputmode="decimal" value="0" />
+    </div>
+    <div class="row">
+      <label for="sickDays">本月病假天数</label>
+      <input id="sickDays" inputmode="decimal" value="0" />
+    </div>
+    <div class="row">
+      <label for="personalDays">本月事假天数</label>
+      <input id="personalDays" inputmode="decimal" value="0" />
+    </div>
+
+    <button id="calcBtn">计算</button>
+    <div id="result" class="out"></div>
+
+    <div class="muted">
+      公式：<code>工时=(法定-年休-病假-事假)/(法定-年休-事假)</code>
+    </div>
+
+    <script src="./renderer.js"></script>
+  </body>
+</html>
+
